@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: tictactoe4d
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements_servidor.txt
+    startCommand: python server.py
