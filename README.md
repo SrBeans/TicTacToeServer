@@ -2,7 +2,7 @@
 
 # 🟡 TicTacToe 3D 4×4×4 · Servidor de salas
 
-**Servidor WebSocket para el juego multijugador estilo Pac-Man.**
+**Servidor WebSocket para el juego multijugador**
 Crea una sala, comparte un código de 4 caracteres y juega contra alguien en otra red.
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
