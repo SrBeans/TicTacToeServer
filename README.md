@@ -54,23 +54,6 @@ sequenceDiagram
 | `server.py` | Servidor de salas (WebSocket) |
 | `requirements_servidor.txt` | Dependencias (`websockets>=13`) |
 | `render.yaml` | Configuración de despliegue en Render |
-| `README.md` | Este documento |
-
-## 🚀 Ejecutar en tu computadora
-
-```bash
-pip install -r requirements_servidor.txt
-python server.py
-```
-
-Debe mostrar: `Servidor TicTacToe 4x4x4 escuchando en el puerto 8765`.
-El puerto se toma de la variable `PORT` (si no existe, usa `8765`).
-
-Para probar el juego contra tu servidor local, escribe en `servidor.txt` (junto a `TicTacToe.exe`):
-
-```
-ws://127.0.0.1:8765
-```
 
 ## ☁️ Desplegar en Render (plan gratuito)
 
@@ -115,20 +98,6 @@ Mensajes JSON, uno por frame de WebSocket.
 | `{"t":"left"}` | servidor → cliente | El oponente se desconectó |
 | `{"t":"error","msg":"…"}` | servidor → cliente | Código inexistente o sala llena |
 
-## 🧪 Probar con un cliente mínimo
-
-```python
-import json
-from websockets.sync.client import connect
-
-a = connect("ws://127.0.0.1:8765")
-a.send(json.dumps({"t": "create"}))
-code = json.loads(a.recv())["code"]
-
-b = connect("ws://127.0.0.1:8765")
-b.send(json.dumps({"t": "join", "code": code}))
-print(json.loads(a.recv()), json.loads(b.recv()))   # start side 1 / side 2
-```
 
 ## 🔒 Seguridad
 
