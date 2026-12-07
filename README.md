@@ -290,7 +290,43 @@ JSON de una línea. Funciona igual por WebSocket y por HTTP.
 
 ---
 
-## 8. Problemas frecuentes
+## 8. Instalación, ejecución y despliegue
+
+**Jugar en local (sin compilar)**
+```bash
+pip install -r requirements.txt
+python main.py
+```
+
+**Compilar el exe (Windows)**
+```bat
+build_exe.bat
+```
+El `.exe` queda en `dist/`. Copia junto a él `servidor.txt` y la carpeta `_CommonRedist` si la usas.
+
+**Servidor en Render (gratis)**
+
+| Campo | Valor |
+|---|---|
+| Build Command | `pip install -r requirements_servidor.txt` |
+| Start Command | `python server.py` |
+| Variables | `PYTHON_VERSION=3.12.3`, `PYTHONUNBUFFERED=1` |
+
+El log debe mostrar `Servidor TicTacToe 4x4x4 escuchando en el puerto 10000`. Para comprobarlo, abre `https://TU-SERVICIO.onrender.com/health`: debe responder `ok`.
+
+**Dirección del servidor en el exe:** escríbela en `servidor.txt`, por ejemplo `wss://tictactoeserver-6ocy.onrender.com`.
+
+**Web en GitHub Pages:** sube `index.html` a la raíz → Settings → Pages → rama `main`, `/ (root)`. Queda en `https://TU-USUARIO.github.io/TU-REPO/`.
+
+**Probar la red automáticamente**
+```bash
+python tools/prueba_red_local.py
+```
+Ejecuta 12 comprobaciones: crear sala, código inexistente, turnos, tableros iguales, jugadas inválidas, victoria, reinicio, desconexión, LAN y servidor caído.
+
+---
+
+## 9. Problemas frecuentes
 
 | Problema | Causa y solución |
 |---|---|
