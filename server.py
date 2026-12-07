@@ -10,6 +10,7 @@ LAN:   el juego puede arrancar este mismo servidor dentro de la aplicación.
 
 Mensajes (JSON, un mensaje por frame):
   cliente -> servidor: {"t":"create"} | {"t":"join","code":"K7P2"} | {"t":"move","i":21} | {"t":"new","r":1}
+  HTTP:  GET /health -> "ok";  GET /lp/open|send|poll|close  = transporte de reserva (long-polling) para redes que bloquean WebSocket
   servidor -> cliente: {"t":"room","code":"K7P2"} | {"t":"start","side":1|2} | {"t":"move","i":21}
                        | {"t":"new","r":1} | {"t":"left"} | {"t":"error","msg":"..."}
 """
@@ -18,6 +19,10 @@ import json
 import os
 import random
 import threading
+import time
+import uuid
+from http import HTTPStatus
+from urllib.parse import urlsplit, parse_qs
 
 from websockets.asyncio.server import serve
 
@@ -75,10 +80,112 @@ class Room:
         return self.players[3 - self.side_of(ws)]
 
 
+class LPConn:
+    """Cliente que no puede usar WebSocket (red con proxy/firewall): se comunica por HTTP (long-polling).
+    Se comporta como un websocket para el resto del servidor (send / close)."""
+
+    def __init__(self):
+        self.q = asyncio.Queue()
+        self.closed = False
+        self.seen = time.time()
+
+    async def send(self, raw):
+        if not self.closed:
+            self.q.put_nowait(raw)
+
+    async def close(self):
+        if not self.closed:
+            self.closed = True
+            self.q.put_nowait(None)
+
+
+CORS = {"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"}
+
+
 class Server:
     def __init__(self):
         self.rooms = {}
         self.where = {}          # ws -> Room
+        self.lp = {}             # sid -> LPConn
+
+    # ---- HTTP: /health y transporte de reserva (long-polling) ----
+    def _reply(self, conn, status, body, ctype="application/json"):
+        resp = conn.respond(status, body)
+        if "Content-Type" in resp.headers:
+            del resp.headers["Content-Type"]
+        resp.headers["Content-Type"] = ctype + "; charset=utf-8"
+        for k, v in CORS.items():
+            resp.headers[k] = v
+        return resp
+
+    async def process_request(self, conn, request):
+        if request.headers.get("Upgrade", "").lower() == "websocket":
+            return None                                   # WebSocket normal
+        u = urlsplit(request.path)
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        path = u.path.rstrip("/") or "/"
+        if path in ("/", "/health"):
+            return self._reply(conn, HTTPStatus.OK, "ok", "text/plain")
+        if path == "/lp/open":
+            try:
+                first = json.loads(q.get("m", ""))
+            except ValueError:
+                return self._reply(conn, HTTPStatus.BAD_REQUEST, "{}")
+            c = LPConn()
+            sid = uuid.uuid4().hex[:16]
+            self.lp[sid] = c
+            if isinstance(first, dict):
+                await self.on_msg(c, first)
+            return self._reply(conn, HTTPStatus.OK, json.dumps({"sid": sid}))
+        c = self.lp.get(q.get("sid", ""))
+        if path in ("/lp/send", "/lp/poll", "/lp/close"):
+            if c is None:
+                return self._reply(conn, HTTPStatus.OK, json.dumps({"closed": True, "m": []}))
+            c.seen = time.time()
+            if path == "/lp/send":
+                try:
+                    m = json.loads(q.get("m", ""))
+                except ValueError:
+                    m = None
+                if isinstance(m, dict) and len(q.get("m", "")) <= 2048:
+                    await self.on_msg(c, m)
+                return self._reply(conn, HTTPStatus.OK, json.dumps({"ok": True}))
+            if path == "/lp/close":
+                await self.drop_lp(q.get("sid"))
+                return self._reply(conn, HTTPStatus.OK, json.dumps({"ok": True}))
+            out, closed = [], c.closed and c.q.empty()
+            try:
+                item = await asyncio.wait_for(c.q.get(), 25)
+                items = [item]
+                while not c.q.empty():
+                    items.append(c.q.get_nowait())
+                for it in items:
+                    if it is None:
+                        closed = True
+                    else:
+                        out.append(json.loads(it))
+            except asyncio.TimeoutError:
+                pass
+            c.seen = time.time()
+            if closed:
+                self.lp.pop(q.get("sid"), None)
+            return self._reply(conn, HTTPStatus.OK, json.dumps({"m": out, "closed": closed}))
+        return self._reply(conn, HTTPStatus.NOT_FOUND, "not found", "text/plain")
+
+    async def drop_lp(self, sid):
+        c = self.lp.pop(sid, None)
+        if c is not None:
+            await self.on_close(c)
+            c.closed = True
+
+    async def reaper(self):
+        """Cierra los clientes HTTP que dejaron de consultar (más de 45 s sin señal)."""
+        while True:
+            await asyncio.sleep(10)
+            now = time.time()
+            for sid, c in list(self.lp.items()):
+                if now - c.seen > 45:
+                    await self.drop_lp(sid)
 
     def new_code(self):
         while True:
@@ -164,7 +271,9 @@ class Server:
 
 async def serve_forever(host, port, stop_event=None):
     srv = Server()
-    async with serve(srv.handler, host, port, max_size=4096, ping_interval=20, ping_timeout=30):
+    asyncio.create_task(srv.reaper())
+    async with serve(srv.handler, host, port, max_size=4096, ping_interval=20, ping_timeout=30,
+                     process_request=srv.process_request):
         if stop_event is None:
             await asyncio.Future()
         else:
@@ -192,7 +301,9 @@ class Background:
             self.loop = asyncio.get_running_loop()
             try:
                 srv = Server()
-                async with serve(srv.handler, "0.0.0.0", self.port, max_size=4096):
+                asyncio.create_task(srv.reaper())
+                async with serve(srv.handler, "0.0.0.0", self.port, max_size=4096,
+                                 process_request=srv.process_request):
                     self.ready.set()
                     await self.stop_event.wait()
             except OSError as e:
