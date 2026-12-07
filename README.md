@@ -290,16 +290,6 @@ JSON de una línea. Funciona igual por WebSocket y por HTTP.
 
 ---
 
-## 8. Instalación, ejecución y despliegue
-
-**Jugar en local (sin compilar)**
-```bash
-pip install -r requirements.txt
-python main.py
-```
-
----
-
 ## 8. Problemas frecuentes
 
 | Problema | Causa y solución |
